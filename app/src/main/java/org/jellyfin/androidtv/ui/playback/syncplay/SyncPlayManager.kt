@@ -19,6 +19,7 @@ import org.jellyfin.sdk.model.api.GroupUpdateType
 import org.jellyfin.sdk.model.api.JoinGroupRequestDto
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.NewGroupRequestDto
+import org.jellyfin.sdk.model.api.PlayQueueUpdate
 import org.jellyfin.sdk.model.api.PlayRequestDto
 import org.jellyfin.sdk.model.api.ReadyRequestDto
 import org.jellyfin.sdk.model.api.SeekRequestDto
@@ -122,6 +123,19 @@ class SyncPlayManager(
 			val groups = listGroups()
 			withContext(Dispatchers.Main) { onResult(groups) }
 		}
+	}
+
+	/**
+	 * Learn which playlist entry the group is on, and tell the server we are sitting on it.
+	 *
+	 * This is what registers the client as an active participant. Until the server has had a
+	 * readiness report naming the playlist item, it sends this session no commands at all -
+	 * and playlistItemId used to be learned only FROM a command, so a client that joined an
+	 * already-playing group waited for a message that was never going to come.
+	 */
+	suspend fun onPlayQueue(update: PlayQueueUpdate) {
+		playlistItemId = update.playlist.getOrNull(update.playingItemIndex)?.playlistItemId
+		reportReady()
 	}
 
 	/** Note a queue the server told us to play, so we do not echo it back. */

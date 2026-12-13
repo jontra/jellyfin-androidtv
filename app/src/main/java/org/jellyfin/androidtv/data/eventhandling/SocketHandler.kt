@@ -125,7 +125,10 @@ class SocketHandler(
 			.onEach { message ->
 				val update = message.data
 				syncPlayManager.onGroupUpdate(update)
-				if (update is SyncPlayPlayQueueUpdate) onSyncPlayQueue(update.data)
+				if (update is SyncPlayPlayQueueUpdate) {
+					syncPlayManager.onPlayQueue(update.data)
+					onSyncPlayQueue(update.data)
+				}
 			}
 			.launchIn(coroutineScope)
 
@@ -193,7 +196,7 @@ class SocketHandler(
 	 * The group switched to different content, so follow it. Reuses the same launch path as a
 	 * remote-control play message.
 	 */
-	private fun onSyncPlayQueue(queue: PlayQueueUpdate) {
+	private suspend fun onSyncPlayQueue(queue: PlayQueueUpdate) {
 		if (!syncPlayManager.isActive) return
 
 		val itemIds = queue.playlist.map { it.itemId }
