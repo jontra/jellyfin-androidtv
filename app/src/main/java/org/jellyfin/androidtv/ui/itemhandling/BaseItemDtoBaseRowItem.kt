@@ -105,6 +105,10 @@ open class BaseItemDtoBaseRowItem @JvmOverloads constructor(
 		BaseItemKind.SEASON if showParentTitle && !baseItem.seriesName.isNullOrBlank() -> baseItem.name
 		BaseItemKind.SEASON -> baseItem.getSubName(context)
 
+		// Movies and series would otherwise show their age rating (e.g. PG-13)
+		// under the poster, which is noise in a library grid.
+		BaseItemKind.MOVIE, BaseItemKind.SERIES -> null
+
 		else -> baseItem?.getSubName(context)
 	}
 
