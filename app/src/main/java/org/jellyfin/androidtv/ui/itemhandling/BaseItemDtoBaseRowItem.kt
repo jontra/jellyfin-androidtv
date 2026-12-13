@@ -51,8 +51,6 @@ open class BaseItemDtoBaseRowItem @JvmOverloads constructor(
 			BaseItemKind.VIDEO,
 			BaseItemKind.PERSON,
 			BaseItemKind.PLAYLIST,
-			BaseItemKind.MOVIE,
-			BaseItemKind.SERIES,
 			BaseItemKind.MUSIC_ARTIST -> true
 
 			else -> false

@@ -173,7 +173,8 @@ private fun BaseRowItem.getDisplayConfig(imageType: ImageType, uniformAspect: Bo
 
 			BaseItemKind.SEASON, BaseItemKind.SERIES -> base.copy(
 				aspectRatio = if (imageType == ImageType.POSTER) ImageHelper.ASPECT_RATIO_2_3.toFloat() else base.aspectRatio,
-				iconRes = R.drawable.ic_tv
+				iconRes = R.drawable.ic_tv,
+				overrideShowInfo = true,
 			)
 
 			BaseItemKind.EPISODE -> when (preferSeriesPoster) {
@@ -212,6 +213,7 @@ private fun BaseRowItem.getDisplayConfig(imageType: ImageType, uniformAspect: Bo
 					else -> base.aspectRatio
 				},
 				iconRes = R.drawable.ic_clapperboard,
+				overrideShowInfo = true,
 			)
 
 			else -> base
