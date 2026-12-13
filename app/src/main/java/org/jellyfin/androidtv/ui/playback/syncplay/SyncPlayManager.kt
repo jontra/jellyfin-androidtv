@@ -20,13 +20,10 @@ import org.jellyfin.sdk.model.api.JoinGroupRequestDto
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.NewGroupRequestDto
 import org.jellyfin.sdk.model.api.PlayRequestDto
-import org.jellyfin.sdk.model.api.ReadyRequestDto
 import org.jellyfin.sdk.model.api.SeekRequestDto
 import org.jellyfin.sdk.model.api.SendCommand
 import org.jellyfin.sdk.model.api.SendCommandType
 import timber.log.Timber
-import java.time.LocalDateTime
-import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -176,24 +173,6 @@ class SyncPlayManager(
 		api.syncPlayApi.syncPlaySeek(SeekRequestDto(positionTicks = positionMs * TICKS_PER_MS))
 	}
 
-	/**
-	 * Both values are read by the caller on the main thread: this runs on a background
-	 * dispatcher, and ExoPlayer throws if it is touched from anywhere but the main thread.
-	 */
-	fun reportReady(positionMs: Long, isPlaying: Boolean) {
-		val itemId = playlistItemId ?: return
-		request("report ready") {
-			api.syncPlayApi.syncPlayReady(
-				ReadyRequestDto(
-					LocalDateTime.now(ZoneOffset.UTC),
-					positionMs * TICKS_PER_MS,
-					isPlaying,
-					itemId,
-				)
-			)
-		}
-	}
-
 	private fun request(what: String, block: suspend () -> Unit) {
 		if (!isActive) return
 		scope.launch { runCatchingApi(what, block) }
@@ -245,9 +224,6 @@ class SyncPlayManager(
 			isApplyingRemoteCommand = false
 		}
 
-		if (command.command != SendCommandType.STOP) {
-			reportReady(controller.currentPosition, controller.isPlaying)
-		}
 	}
 
 	private fun isOffBy(currentMs: Long, targetMs: Long) =
