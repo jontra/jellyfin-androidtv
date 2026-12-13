@@ -43,6 +43,7 @@ import org.jellyfin.sdk.model.api.MediaStreamType;
 import org.jellyfin.sdk.model.api.PlayMethod;
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod;
 import org.jellyfin.sdk.model.serializer.UUIDSerializerKt;
+import org.jellyfin.androidtv.ui.playback.syncplay.SyncPlayManager;
 import org.koin.java.KoinJavaComponent;
 
 import java.time.Duration;
@@ -137,6 +138,12 @@ public class PlaybackController implements PlaybackControllerNotifiable {
         if (items != null && startIndex > 0 && startIndex < items.size()) {
             mCurrentIndex = startIndex;
         }
+
+        // Starting something new here should move the whole SyncPlay group onto it. This is a
+        // no-op when we are not in a group, and when this is the queue the group just told us
+        // to play, which is what stops the two sides bouncing a queue back and forth.
+        KoinJavaComponent.<SyncPlayManager>get(SyncPlayManager.class).publishQueue(mItems, mCurrentIndex);
+
         mFragment = fragment;
         mHandler = new Handler();
 

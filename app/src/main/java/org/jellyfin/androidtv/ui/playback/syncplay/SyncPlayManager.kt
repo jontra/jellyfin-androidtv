@@ -17,7 +17,9 @@ import org.jellyfin.sdk.model.api.GroupUpdate
 import org.jellyfin.sdk.model.api.GroupUpdateType
 import org.jellyfin.sdk.model.api.IgnoreWaitRequestDto
 import org.jellyfin.sdk.model.api.JoinGroupRequestDto
+import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.NewGroupRequestDto
+import org.jellyfin.sdk.model.api.PlayRequestDto
 import org.jellyfin.sdk.model.api.ReadyRequestDto
 import org.jellyfin.sdk.model.api.SeekRequestDto
 import org.jellyfin.sdk.model.api.SendCommand
@@ -58,6 +60,17 @@ class SyncPlayManager(
 
 	/** Learned from inbound commands; needed to report readiness. */
 	private var playlistItemId: UUID? = null
+
+	/**
+	 * The queue this client last published or was told to play.
+	 *
+	 * Applying an inbound queue starts playback, which builds a new PlaybackController, which
+	 * would publish the queue straight back and bounce for ever. Comparing against what we
+	 * already know breaks that loop by state rather than by timing, which matters because
+	 * starting playback is asynchronous.
+	 */
+	private var lastQueueIds: List<UUID>? = null
+	private var lastQueueIndex: Int = -1
 
 	/**
 	 * True while a server command is being applied to the player. Guards against the local
@@ -108,6 +121,8 @@ class SyncPlayManager(
 		_groupId.value = null
 		_groupName.value = null
 		playlistItemId = null
+		lastQueueIds = null
+		lastQueueIndex = -1
 	}
 
 	/** Fetch the open groups and deliver them on the main thread, for menu building. */
@@ -115,6 +130,26 @@ class SyncPlayManager(
 		scope.launch {
 			val groups = listGroups()
 			withContext(Dispatchers.Main) { onResult(groups) }
+		}
+	}
+
+	/** Note a queue the server told us to play, so we do not echo it back. */
+	fun rememberQueue(ids: List<UUID>, index: Int) {
+		lastQueueIds = ids
+		lastQueueIndex = index
+	}
+
+	/** Tell the group what this client just started playing. */
+	fun publishQueue(items: List<BaseItemDto>?, index: Int) {
+		if (!isActive || items.isNullOrEmpty()) return
+
+		val ids = items.map { it.id }
+		if (ids == lastQueueIds && index == lastQueueIndex) return
+
+		rememberQueue(ids, index)
+		val startTicks = items.getOrNull(index)?.userData?.playbackPositionTicks ?: 0L
+		request("set new queue") {
+			api.syncPlayApi.syncPlaySetNewQueue(PlayRequestDto(ids, index, startTicks))
 		}
 	}
 

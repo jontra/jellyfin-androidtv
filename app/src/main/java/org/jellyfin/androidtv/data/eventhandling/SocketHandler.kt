@@ -37,7 +37,9 @@ import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.PlayMessage
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.PlaystateMessage
+import org.jellyfin.sdk.model.api.PlayQueueUpdate
 import org.jellyfin.sdk.model.api.SyncPlayCommandMessage
+import org.jellyfin.sdk.model.api.SyncPlayPlayQueueUpdate
 import org.jellyfin.sdk.model.api.SyncPlayGroupUpdateMessage
 import org.jellyfin.sdk.model.extensions.get
 import org.jellyfin.sdk.model.extensions.getValue
@@ -120,7 +122,11 @@ class SocketHandler(
 			.launchIn(coroutineScope)
 
 		subscribe<SyncPlayGroupUpdateMessage>()
-			.onEach { message -> syncPlayManager.onGroupUpdate(message.data) }
+			.onEach { message ->
+				val update = message.data
+				syncPlayManager.onGroupUpdate(update)
+				if (update is SyncPlayPlayQueueUpdate) onSyncPlayQueue(update.data)
+			}
 			.launchIn(coroutineScope)
 
 		subscribeGeneralCommand(GeneralCommandType.SET_SUBTITLE_STREAM_INDEX)
@@ -181,6 +187,33 @@ class SocketHandler(
 
 		if (info.itemsAdded.any() || info.itemsRemoved.any())
 			dataRefreshService.lastLibraryChange = Instant.now()
+	}
+
+	/**
+	 * The group switched to different content, so follow it. Reuses the same launch path as a
+	 * remote-control play message.
+	 */
+	private fun onSyncPlayQueue(queue: PlayQueueUpdate) {
+		if (!syncPlayManager.isActive) return
+
+		val itemIds = queue.playlist.map { it.itemId }
+		val playing = itemIds.getOrNull(queue.playingItemIndex) ?: return
+
+		// Already on this item: the update is about position or state, not content.
+		if (playbackControllerContainer.playbackController?.currentlyPlayingItem?.id == playing) return
+
+		Timber.i("SyncPlay: following group to item %s", playing)
+		syncPlayManager.rememberQueue(itemIds, queue.playingItemIndex)
+
+		runCatching {
+			playbackHelper.retrieveAndPlay(
+				itemIds,
+				false,
+				queue.startPositionTicks,
+				queue.playingItemIndex,
+				context
+			)
+		}.onFailure { Timber.w(it, "SyncPlay: failed to follow the group") }
 	}
 
 	private fun onPlayMessage(message: PlayMessage) {
