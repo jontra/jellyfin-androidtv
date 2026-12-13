@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.ui.playback;
 
+import static org.koin.java.KoinJavaComponent.get;
 import static org.koin.java.KoinJavaComponent.inject;
 
 import android.app.AlertDialog;
@@ -353,6 +354,29 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
         });
     }
 
+    /**
+     * Play/pause coming from the user's remote. While in a SyncPlay group this becomes a
+     * request to the group rather than a local action, so everyone moves together; this
+     * player moves when the server's command arrives back.
+     *
+     * The on-screen transport buttons go through VideoPlayerAdapter, but the remote's media
+     * keys and the OK button reach the controller directly, which is why they need this too.
+     *
+     * @param forcePause TRUE to pause, FALSE to resume, null to toggle on current state.
+     * @return true when the group took it and the caller should do nothing locally.
+     */
+    private boolean syncPlayTookPlayPause(PlaybackController controller, Boolean forcePause) {
+        org.jellyfin.androidtv.ui.playback.syncplay.SyncPlayManager syncPlay =
+                get(org.jellyfin.androidtv.ui.playback.syncplay.SyncPlayManager.class);
+
+        if (!syncPlay.isActive() || syncPlay.isApplyingRemoteCommand()) return false;
+
+        boolean pause = forcePause != null ? forcePause : controller.isPlaying();
+        if (pause) syncPlay.requestPause();
+        else syncPlay.requestUnpause();
+        return true;
+    }
+
     private AudioManager.OnAudioFocusChangeListener mAudioFocusChanged = new AudioManager.OnAudioFocusChangeListener() {
         @Override
         public void onAudioFocusChange(int focusChange) {
@@ -442,13 +466,13 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
 
             if (playbackController != null) {
                 if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
-                    playbackController.play(0);
+                    if (!syncPlayTookPlayPause(playbackController, Boolean.FALSE)) playbackController.play(0);
                     return true;
                 } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
-                    playbackController.pause();
+                    if (!syncPlayTookPlayPause(playbackController, Boolean.TRUE)) playbackController.pause();
                     return true;
                 } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
-                    playbackController.playPause();
+                    if (!syncPlayTookPlayPause(playbackController, null)) playbackController.playPause();
                     return true;
                 } else if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || keyCode == KeyEvent.KEYCODE_BUTTON_R1 || keyCode == KeyEvent.KEYCODE_BUTTON_R2) {
                     playbackController.fastForward();
@@ -603,7 +627,8 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
                                 && playbackControllerContainer.getValue().getPlaybackController().canSeek()) {
                             // if the player is playing and the overlay is hidden, this will pause
                             // if the player is paused and then 'back' is pressed to hide the overlay, this will play
-                            playbackControllerContainer.getValue().getPlaybackController().playPause();
+                            PlaybackController okController = playbackControllerContainer.getValue().getPlaybackController();
+                            if (!syncPlayTookPlayPause(okController, null)) okController.playPause();
                             return true;
                         }
                     }
