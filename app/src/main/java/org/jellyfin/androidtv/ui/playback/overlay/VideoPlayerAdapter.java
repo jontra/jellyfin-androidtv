@@ -6,6 +6,7 @@ import androidx.leanback.media.PlayerAdapter;
 import org.jellyfin.androidtv.auth.repository.UserRepository;
 import org.jellyfin.androidtv.ui.playback.CustomPlaybackOverlayFragment;
 import org.jellyfin.androidtv.ui.playback.PlaybackController;
+import org.jellyfin.androidtv.ui.playback.syncplay.SyncPlayManager;
 import org.jellyfin.androidtv.util.Utils;
 import org.jellyfin.androidtv.util.apiclient.StreamHelper;
 import org.jellyfin.sdk.model.api.ChapterInfo;
@@ -17,6 +18,7 @@ import java.util.List;
 public class VideoPlayerAdapter extends PlayerAdapter {
 
     private final PlaybackController playbackController;
+    private final SyncPlayManager syncPlayManager = KoinJavaComponent.get(SyncPlayManager.class);
     private CustomPlaybackOverlayFragment customPlaybackOverlayFragment;
     private LeanbackOverlayFragment leanbackOverlayFragment;
 
@@ -25,13 +27,26 @@ public class VideoPlayerAdapter extends PlayerAdapter {
         this.leanbackOverlayFragment = leanbackOverlayFragment;
     }
 
+    /** True when this control should become a group request rather than a local action. */
+    private boolean relayToGroup() {
+        return syncPlayManager.isActive() && !syncPlayManager.isApplyingRemoteCommand();
+    }
+
     @Override
     public void play() {
+        if (relayToGroup()) {
+            syncPlayManager.requestUnpause();
+            return;
+        }
         playbackController.play(playbackController.getCurrentPosition());
     }
 
     @Override
     public void pause() {
+        if (relayToGroup()) {
+            syncPlayManager.requestPause();
+            return;
+        }
         playbackController.pause();
     }
 
@@ -49,6 +64,10 @@ public class VideoPlayerAdapter extends PlayerAdapter {
 
     @Override
     public void seekTo(long positionInMs) {
+        if (relayToGroup()) {
+            syncPlayManager.requestSeek(positionInMs);
+            return;
+        }
         playbackController.seek(positionInMs);
         updateCurrentPosition();
     }

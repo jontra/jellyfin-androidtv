@@ -20,6 +20,7 @@ import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.playback.MediaManager
 import org.jellyfin.androidtv.ui.playback.PlaybackControllerContainer
 import org.jellyfin.androidtv.ui.playback.setSubtitleIndex
+import org.jellyfin.androidtv.ui.playback.syncplay.SyncPlayManager
 import org.jellyfin.androidtv.util.PlaybackHelper
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.exception.ApiClientException
@@ -36,6 +37,8 @@ import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.PlayMessage
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.PlaystateMessage
+import org.jellyfin.sdk.model.api.SyncPlayCommandMessage
+import org.jellyfin.sdk.model.api.SyncPlayGroupUpdateMessage
 import org.jellyfin.sdk.model.extensions.get
 import org.jellyfin.sdk.model.extensions.getValue
 import org.jellyfin.sdk.model.extensions.ticks
@@ -53,6 +56,7 @@ class SocketHandler(
 	private val navigationRepository: NavigationRepository,
 	private val audioManager: AudioManager,
 	private val playbackHelper: PlaybackHelper,
+	private val syncPlayManager: SyncPlayManager,
 	private val lifecycle: Lifecycle,
 ) {
 	init {
@@ -108,6 +112,15 @@ class SocketHandler(
 
 		subscribe<PlaystateMessage>()
 			.onEach { message -> onPlayStateMessage(message) }
+			.launchIn(coroutineScope)
+
+		// SyncPlay
+		subscribe<SyncPlayCommandMessage>()
+			.onEach { message -> message.data?.let { syncPlayManager.onCommand(it) } }
+			.launchIn(coroutineScope)
+
+		subscribe<SyncPlayGroupUpdateMessage>()
+			.onEach { message -> syncPlayManager.onGroupUpdate(message.data) }
 			.launchIn(coroutineScope)
 
 		subscribeGeneralCommand(GeneralCommandType.SET_SUBTITLE_STREAM_INDEX)

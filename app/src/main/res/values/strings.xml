@@ -699,4 +699,7 @@
     <string name="truehd">TrueHD</string>
     <string name="eac3_atmos">DD+ Atmos</string>
     <string name="truehd_atmos">TrueHD Atmos</string>
+	<string name="lbl_syncplay">SyncPlay</string>
+	<string name="lbl_syncplay_create">Create group</string>
+	<string name="lbl_syncplay_leave">Leave group</string>
 </resources>
