@@ -141,14 +141,18 @@ class SyncPlayManager(
 		api.syncPlayApi.syncPlaySeek(SeekRequestDto(positionTicks = positionMs * TICKS_PER_MS))
 	}
 
-	fun reportReady(positionMs: Long) {
+	/**
+	 * Both values are read by the caller on the main thread: this runs on a background
+	 * dispatcher, and ExoPlayer throws if it is touched from anywhere but the main thread.
+	 */
+	fun reportReady(positionMs: Long, isPlaying: Boolean) {
 		val itemId = playlistItemId ?: return
 		request("report ready") {
 			api.syncPlayApi.syncPlayReady(
 				ReadyRequestDto(
 					LocalDateTime.now(ZoneOffset.UTC),
 					positionMs * TICKS_PER_MS,
-					playbackControllerContainer.playbackController?.isPlaying == true,
+					isPlaying,
 					itemId,
 				)
 			)
@@ -206,7 +210,9 @@ class SyncPlayManager(
 			isApplyingRemoteCommand = false
 		}
 
-		if (command.command != SendCommandType.STOP) reportReady(controller.currentPosition)
+		if (command.command != SendCommandType.STOP) {
+			reportReady(controller.currentPosition, controller.isPlaying)
+		}
 	}
 
 	private fun isOffBy(currentMs: Long, targetMs: Long) =
