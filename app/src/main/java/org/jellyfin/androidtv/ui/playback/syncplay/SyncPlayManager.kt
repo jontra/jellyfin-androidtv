@@ -14,16 +14,20 @@ import org.jellyfin.sdk.api.client.exception.ApiClientException
 import org.jellyfin.sdk.api.client.extensions.syncPlayApi
 import org.jellyfin.sdk.model.api.GroupInfoDto
 import org.jellyfin.sdk.model.api.GroupUpdate
+import org.jellyfin.sdk.model.api.GroupStateType
 import org.jellyfin.sdk.model.api.GroupUpdateType
-import org.jellyfin.sdk.model.api.IgnoreWaitRequestDto
 import org.jellyfin.sdk.model.api.JoinGroupRequestDto
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.NewGroupRequestDto
 import org.jellyfin.sdk.model.api.PlayRequestDto
+import org.jellyfin.sdk.model.api.ReadyRequestDto
 import org.jellyfin.sdk.model.api.SeekRequestDto
 import org.jellyfin.sdk.model.api.SendCommand
 import org.jellyfin.sdk.model.api.SendCommandType
+import org.jellyfin.sdk.model.api.SyncPlayStateUpdate
 import timber.log.Timber
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -93,7 +97,6 @@ class SyncPlayManager(
 		// GroupJoined normally follows over the socket, but set it here so the UI updates at once.
 		_groupId.value = group.groupId
 		_groupName.value = group.groupName
-		dontBlockTheGroup()
 	}
 
 	suspend fun joinGroup(id: UUID) = runCatchingApi("join group") {
@@ -103,15 +106,6 @@ class SyncPlayManager(
 	suspend fun leaveGroup() = runCatchingApi("leave group") {
 		api.syncPlayApi.syncPlayLeaveGroup()
 		clearGroup()
-	}
-
-	/**
-	 * Tell the server not to hold the group up waiting for this client. Without drift
-	 * correction we never participate in the ready/wait handshake in a meaningful way, and
-	 * blocking everyone else while buffering would be worse than being slightly behind.
-	 */
-	private suspend fun dontBlockTheGroup() = runCatchingApi("set ignore wait") {
-		api.syncPlayApi.syncPlaySetIgnoreWait(IgnoreWaitRequestDto(ignoreWait = true))
 	}
 
 	private fun clearGroup() {
@@ -226,16 +220,46 @@ class SyncPlayManager(
 
 	}
 
+	/**
+	 * Tell the server this client is ready to resume. Player state is read on the main
+	 * thread because ExoPlayer refuses access from anywhere else.
+	 */
+	private suspend fun reportReady() {
+		val itemId = playlistItemId ?: return
+
+		val position: Long
+		val playing: Boolean
+		withContext(Dispatchers.Main) {
+			val controller = playbackControllerContainer.playbackController
+			position = controller?.currentPosition ?: 0L
+			playing = controller?.isPlaying == true
+		}
+
+		Timber.i("SyncPlay: group is waiting, reporting ready at %s ms", position)
+		request("report ready") {
+			api.syncPlayApi.syncPlayReady(
+				ReadyRequestDto(
+					LocalDateTime.now(ZoneOffset.UTC),
+					position * TICKS_PER_MS,
+					playing,
+					itemId,
+				)
+			)
+		}
+	}
+
 	private fun isOffBy(currentMs: Long, targetMs: Long) =
 		kotlin.math.abs(currentMs - targetMs) > POSITION_TOLERANCE_MS
 
-	fun onGroupUpdate(update: GroupUpdate) {
+	suspend fun onGroupUpdate(update: GroupUpdate) {
 		Timber.i("SyncPlay: group update %s", update.type)
 
 		when (update.type) {
-			GroupUpdateType.GROUP_JOINED -> {
-				_groupId.value = update.groupId
-				scope.launch { dontBlockTheGroup() }
+			GroupUpdateType.GROUP_JOINED -> _groupId.value = update.groupId
+
+			GroupUpdateType.STATE_UPDATE -> {
+				val state = (update as? SyncPlayStateUpdate)?.data?.state
+				if (state == GroupStateType.WAITING) reportReady()
 			}
 
 			GroupUpdateType.GROUP_LEFT,
