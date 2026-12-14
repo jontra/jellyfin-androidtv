@@ -20,6 +20,7 @@ import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.playback.MediaManager
 import org.jellyfin.androidtv.ui.playback.PlaybackControllerContainer
 import org.jellyfin.androidtv.ui.playback.setSubtitleIndex
+import org.jellyfin.androidtv.ui.playback.syncplay.SyncPlayManager
 import org.jellyfin.androidtv.util.PlaybackHelper
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.exception.ApiClientException
@@ -36,6 +37,10 @@ import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.PlayMessage
 import org.jellyfin.sdk.model.api.PlaystateCommand
 import org.jellyfin.sdk.model.api.PlaystateMessage
+import org.jellyfin.sdk.model.api.PlayQueueUpdate
+import org.jellyfin.sdk.model.api.SyncPlayCommandMessage
+import org.jellyfin.sdk.model.api.SyncPlayPlayQueueUpdate
+import org.jellyfin.sdk.model.api.SyncPlayGroupUpdateMessage
 import org.jellyfin.sdk.model.extensions.get
 import org.jellyfin.sdk.model.extensions.getValue
 import org.jellyfin.sdk.model.extensions.ticks
@@ -53,6 +58,7 @@ class SocketHandler(
 	private val navigationRepository: NavigationRepository,
 	private val audioManager: AudioManager,
 	private val playbackHelper: PlaybackHelper,
+	private val syncPlayManager: SyncPlayManager,
 	private val lifecycle: Lifecycle,
 ) {
 	init {
@@ -108,6 +114,22 @@ class SocketHandler(
 
 		subscribe<PlaystateMessage>()
 			.onEach { message -> onPlayStateMessage(message) }
+			.launchIn(coroutineScope)
+
+		// SyncPlay
+		subscribe<SyncPlayCommandMessage>()
+			.onEach { message -> message.data?.let { syncPlayManager.onCommand(it) } }
+			.launchIn(coroutineScope)
+
+		subscribe<SyncPlayGroupUpdateMessage>()
+			.onEach { message ->
+				val update = message.data
+				syncPlayManager.onGroupUpdate(update)
+				if (update is SyncPlayPlayQueueUpdate) {
+					syncPlayManager.onPlayQueue(update.data)
+					onSyncPlayQueue(update.data)
+				}
+			}
 			.launchIn(coroutineScope)
 
 		subscribeGeneralCommand(GeneralCommandType.SET_SUBTITLE_STREAM_INDEX)
@@ -168,6 +190,33 @@ class SocketHandler(
 
 		if (info.itemsAdded.any() || info.itemsRemoved.any())
 			dataRefreshService.lastLibraryChange = Instant.now()
+	}
+
+	/**
+	 * The group switched to different content, so follow it. Reuses the same launch path as a
+	 * remote-control play message.
+	 */
+	private suspend fun onSyncPlayQueue(queue: PlayQueueUpdate) {
+		if (!syncPlayManager.isActive) return
+
+		val itemIds = queue.playlist.map { it.itemId }
+		val playing = itemIds.getOrNull(queue.playingItemIndex) ?: return
+
+		// Already on this item: the update is about position or state, not content.
+		if (playbackControllerContainer.playbackController?.currentlyPlayingItem?.id == playing) return
+
+		Timber.i("SyncPlay: following group to item %s", playing)
+		syncPlayManager.rememberQueue(itemIds, queue.playingItemIndex)
+
+		runCatching {
+			playbackHelper.retrieveAndPlay(
+				itemIds,
+				false,
+				queue.startPositionTicks,
+				queue.playingItemIndex,
+				context
+			)
+		}.onFailure { Timber.w(it, "SyncPlay: failed to follow the group") }
 	}
 
 	private fun onPlayMessage(message: PlayMessage) {
